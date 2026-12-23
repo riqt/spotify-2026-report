@@ -53,6 +53,7 @@
       --writer-text: #cbd5e1;
       --accent: #1db954;
       --accent-ink: #05130a;
+      --pill-ink: #071018;
       --accent-soft: rgba(29, 185, 84, 0.16);
       --gold: #f59e0b;
       --gold-text: #fbbf24;
@@ -87,6 +88,7 @@
       --writer-text: #334155;
       --accent: #16a34a;
       --accent-ink: #ffffff;
+      --pill-ink: #ffffff;
       --accent-soft: rgba(22, 163, 74, 0.12);
       --gold: #d97706;
       --gold-text: #b45309;
@@ -380,11 +382,13 @@
       transition: all 0.15s;
     }
     .seg-btn:hover { color: var(--text); }
-    .seg-btn.active {
+    .seg-btn.active,
+    .seg-btn.active:hover {
       background: var(--accent);
       color: var(--accent-ink);
       font-weight: 700;
     }
+    .seg-btn.active:hover { filter: brightness(1.06); }
 
     /* Rankings */
     .lb-grid {
@@ -469,7 +473,8 @@
       min-width: 0;
     }
     .top-track-card:hover { background: var(--bg-hover); border-color: var(--border-strong); }
-    .top-track-card.playing { border-color: var(--accent); background: var(--accent-soft); }
+    .top-track-card.playing,
+    .top-track-card.playing:hover { border-color: var(--accent); background: var(--accent-soft); }
     .top-track-credits {
       font-size: 0.71rem;
       color: var(--text-dim);
@@ -554,19 +559,21 @@
       transition: all 0.14s;
     }
     .pill:hover { background: var(--surface-subtle-hover); color: var(--text); }
-    .pill.active {
+    .pill.active,
+    .pill.active:hover {
       background: var(--pill-color, var(--accent));
       border-color: transparent;
-      color: #ffffff;
+      color: var(--pill-ink);
       font-weight: 700;
     }
+    .pill.active:hover { filter: brightness(1.06); }
     .pill-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
       background: var(--pill-color, var(--accent));
     }
-    .pill.active .pill-dot { background: rgba(255, 255, 255, 0.8); }
+    .pill.active .pill-dot { background: currentColor; opacity: 0.65; }
 
     .btn {
       display: inline-flex;
@@ -586,15 +593,21 @@
     }
     .btn:hover { background: var(--surface-subtle-hover); }
     .btn.icon-only { width: 34px; padding: 0; }
-    .btn-primary {
+    .btn.btn-primary,
+    .btn.btn-primary:hover {
       background: var(--accent);
       border-color: var(--accent);
       color: var(--accent-ink);
     }
-    .btn-primary:hover { filter: brightness(1.07); }
-    .btn-gold.active {
+    .btn.btn-primary:hover { filter: brightness(1.08); }
+    .btn.btn-gold.active {
       background: var(--gold-soft);
       border-color: rgba(245, 158, 11, 0.5);
+      color: var(--gold-text);
+    }
+    .btn.btn-gold.active:hover {
+      background: rgba(245, 158, 11, 0.25);
+      border-color: rgba(245, 158, 11, 0.68);
       color: var(--gold-text);
     }
     .controls-icon-pair {
@@ -603,8 +616,13 @@
       gap: 6px;
       flex-shrink: 0;
     }
-    .btn-accent.active {
+    .btn.btn-accent.active {
       background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .btn.btn-accent.active:hover {
+      background: rgba(29, 185, 84, 0.24);
       border-color: var(--accent);
       color: var(--accent);
     }
@@ -654,7 +672,8 @@
       background: var(--bg-card);
       border-color: var(--border-strong);
     }
-    .track-row.playing {
+    .track-row.playing,
+    .track-row.playing:hover {
       border-color: var(--accent);
       background: linear-gradient(90deg, var(--accent-soft), var(--bg-elev) 42%);
     }
@@ -830,6 +849,11 @@
     .icon-btn.star.active {
       background: var(--gold-soft);
       border-color: rgba(245, 158, 11, 0.55);
+      color: var(--gold-text);
+    }
+    .icon-btn.star.active:hover {
+      background: rgba(245, 158, 11, 0.25);
+      border-color: rgba(245, 158, 11, 0.72);
       color: var(--gold-text);
     }
 
