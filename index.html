@@ -1531,7 +1531,7 @@
         <button class="btn icon-only" id="player-next" type="button" aria-label="次の曲" title="次の曲">
           <svg class="ic sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
         </button>
-        <button class="btn icon-only" id="player-shuffle" type="button" aria-label="ランダム再生" title="ランダム再生">
+        <button class="btn btn-accent icon-only" id="player-shuffle" type="button" aria-pressed="false" aria-label="シャッフル切替" title="シャッフル ON/OFF">
           <svg class="ic sm" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
         </button>
         <button class="btn btn-gold icon-only" id="player-star" type="button" aria-label="10選候補" title="10選候補">
@@ -1639,6 +1639,10 @@
       random10: [],
       playingId: null,
       isPaused: true,
+      playerShuffle: false,
+      playContext: 'explorer',
+      playHistory: [],
+      shuffleVisited: new Set(),
       rankingTab: 'top-streams',
       writerRole: 'all',
       writerGenre: '',
@@ -1696,6 +1700,37 @@
     let spotifyController = null;
     let spotifyControllerReady = false;
     let pendingPlayTrackId = null;
+    let wantPlayTrackId = null;
+    let hasStartedCurrentTrack = false;
+    let maxPosSeen = 0;
+    let lastDuration = 0;
+    let autoAdvancing = false;
+    let lastAutoPlayCallTs = 0;
+    let playRetryTimers = [];
+
+    function clearPlayRetries() {
+      for (const id of playRetryTimers) clearTimeout(id);
+      playRetryTimers = [];
+    }
+
+    function schedulePlayRetries(tid) {
+      clearPlayRetries();
+      for (const delay of [320, 800, 1500]) {
+        const timerId = setTimeout(() => {
+          if (
+            spotifyController &&
+            spotifyControllerReady &&
+            state.playingId === tid &&
+            wantPlayTrackId === tid &&
+            !hasStartedCurrentTrack &&
+            state.isPaused
+          ) {
+            spotifyController.play();
+          }
+        }, delay);
+        playRetryTimers.push(timerId);
+      }
+    }
 
     function syncPlayButtons() {
       document.querySelectorAll('[data-tid]').forEach(el => {
@@ -1704,6 +1739,13 @@
         const btn = el.querySelector('[data-play]');
         if (btn) btn.innerHTML = (isCurrent && !state.isPaused) ? ICON_PAUSE : ICON_PLAY;
       });
+    }
+
+    function syncShuffleButton() {
+      const btn = document.getElementById('player-shuffle');
+      if (!btn) return;
+      btn.classList.toggle('active', state.playerShuffle);
+      btn.setAttribute('aria-pressed', state.playerShuffle ? 'true' : 'false');
     }
 
     function getEmbedHeight() {
@@ -1721,21 +1763,81 @@
           spotifyController = controller;
           const ifr = document.querySelector('#spotify-embed-container iframe');
           if (ifr) ifr.removeAttribute('loading');
+
           controller.addListener('ready', () => {
             spotifyControllerReady = true;
-            if (pendingPlayTrackId) {
-              const tid = pendingPlayTrackId;
-              pendingPlayTrackId = null;
-              if (tid !== initialTrackId) controller.loadUri(`spotify:track:${tid}`);
+            const targetId = pendingPlayTrackId || (autoPlay ? initialTrackId : null);
+            pendingPlayTrackId = null;
+            if (targetId) {
+              if (targetId !== initialTrackId) {
+                controller.loadUri(`spotify:track:${targetId}`);
+              }
               controller.play();
-            } else if (autoPlay) {
-              controller.play();
+              schedulePlayRetries(targetId);
             }
           });
+
+          controller.addListener('playback_started', () => {
+            hasStartedCurrentTrack = true;
+            wantPlayTrackId = null;
+            clearPlayRetries();
+            state.isPaused = false;
+            syncPlayButtons();
+          });
+
           controller.addListener('playback_update', (e) => {
-            if (e && e.data && typeof e.data.isPaused === 'boolean') {
-              state.isPaused = e.data.isPaused;
+            if (!e || !e.data) return;
+            const { isPaused, isBuffering, position, duration, playingURI } = e.data;
+            const expectedUri = state.playingId ? `spotify:track:${state.playingId}` : '';
+            const uriMatches = !playingURI || !expectedUri || playingURI === expectedUri;
+
+            if (typeof isPaused === 'boolean') {
+              state.isPaused = isPaused;
               syncPlayButtons();
+            }
+
+            if (!uriMatches) return;
+
+            if (typeof duration === 'number' && duration > 0) {
+              lastDuration = duration;
+            }
+
+            if (typeof position === 'number' && position > 0) {
+              if (!isPaused) {
+                hasStartedCurrentTrack = true;
+                wantPlayTrackId = null;
+                clearPlayRetries();
+              }
+              if (position > maxPosSeen) maxPosSeen = position;
+            }
+
+            // If we just loaded a new track and Spotify finished buffering it in paused state at 0, kick play()
+            if (
+              wantPlayTrackId &&
+              wantPlayTrackId === state.playingId &&
+              !hasStartedCurrentTrack &&
+              isPaused &&
+              !isBuffering &&
+              (position === 0 || position == null) &&
+              lastDuration > 0
+            ) {
+              const now = Date.now();
+              if (now - lastAutoPlayCallTs > 350) {
+                lastAutoPlayCallTs = now;
+                controller.play();
+              }
+            }
+
+            // Detect track completion (handles both 30s preview and full-length playback)
+            const dur = lastDuration || duration || 0;
+            const endedAtTail = hasStartedCurrentTrack && dur >= 5000 && typeof position === 'number' && position >= dur - 650 && isPaused;
+            const endedResetZero = hasStartedCurrentTrack && dur >= 5000 && maxPosSeen >= dur - 2500 && position === 0 && isPaused && !isBuffering;
+
+            if ((endedAtTail || endedResetZero) && !autoAdvancing && state.playingId) {
+              autoAdvancing = true;
+              setTimeout(() => {
+                advanceNextTrack();
+              }, 120);
             }
           });
         }
@@ -2466,19 +2568,55 @@
       `;
     }
 
-    function playTrack(tid) {
+    function getActivePlaybackPool() {
+      if (state.playContext === 'top10') {
+        const top10 = DATA.tracks
+          .filter(t => getTrackRank(t) !== null)
+          .sort((a, b) => getTrackRank(a) - getTrackRank(b))
+          .slice(0, 10);
+        if (top10.length) return top10;
+      }
+      if (state.playContext === 'random10' && state.random10.length) {
+        return state.random10;
+      }
+      return state.filtered.length ? state.filtered : DATA.tracks;
+    }
+
+    function playTrack(tid, opts = {}) {
       const t = TRACK_MAP.get(tid);
       if (!t) return;
 
+      if (opts.context) {
+        state.playContext = opts.context;
+      }
+
       const dock = document.getElementById('player-dock');
-      if (state.playingId === tid && spotifyController && spotifyControllerReady) {
+      if (state.playingId === tid && !opts.forceReload && spotifyController && spotifyControllerReady) {
         dock.classList.add('open');
+        // User explicitly toggled play/pause on the current track
+        wantPlayTrackId = null;
+        clearPlayRetries();
         spotifyController.togglePlay();
         return;
       }
 
+      // Record history for Previous button (unless navigating back)
+      if (!opts.fromHistory && state.playingId && state.playingId !== tid) {
+        state.playHistory.push(state.playingId);
+        if (state.playHistory.length > 100) state.playHistory.shift();
+      }
+      state.shuffleVisited.add(tid);
+
+      clearPlayRetries();
       state.playingId = tid;
       state.isPaused = false;
+      wantPlayTrackId = tid;
+      hasStartedCurrentTrack = false;
+      maxPosSeen = 0;
+      lastDuration = 0;
+      autoAdvancing = false;
+      lastAutoPlayCallTs = 0;
+
       dock.classList.add('open');
       updatePlayerMeta(t);
 
@@ -2491,6 +2629,7 @@
       if (spotifyController && spotifyControllerReady) {
         spotifyController.loadUri(`spotify:track:${tid}`);
         spotifyController.play();
+        schedulePlayRetries(tid);
       } else if (spotifyIFrameAPI) {
         pendingPlayTrackId = tid;
         if (!spotifyController) ensureSpotifyController(tid, true);
@@ -2512,20 +2651,65 @@
       syncPlayButtons();
     }
 
-    function stepTrack(delta) {
-      const pool = state.filtered.length ? state.filtered : DATA.tracks;
-      if (!pool.length) return;
-      const idx = pool.findIndex(t => t.id === state.playingId);
-      const nextIdx = idx < 0 ? 0 : (idx + delta + pool.length) % pool.length;
-      playTrack(pool[nextIdx].id);
+    function pickNextShuffledTrack(pool) {
+      if (!pool.length) return null;
+      let candidates = pool.filter(t => !state.shuffleVisited.has(t.id));
+      if (!candidates.length) {
+        state.shuffleVisited.clear();
+        if (state.playingId) state.shuffleVisited.add(state.playingId);
+        candidates = pool.filter(t => t.id !== state.playingId);
+        if (!candidates.length) candidates = pool;
+      }
+      return candidates[Math.floor(Math.random() * candidates.length)];
     }
 
-    function shufflePlay() {
-      const pool = state.filtered.length ? state.filtered : DATA.tracks;
+    function advanceNextTrack() {
+      const pool = getActivePlaybackPool();
       if (!pool.length) return;
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      playTrack(pick.id);
+      if (state.playerShuffle) {
+        const next = pickNextShuffledTrack(pool);
+        if (next) playTrack(next.id, { forceReload: true });
+        return;
+      }
+      const idx = pool.findIndex(t => t.id === state.playingId);
+      const nextIdx = idx < 0 ? 0 : (idx + 1) % pool.length;
+      playTrack(pool[nextIdx].id, { forceReload: true });
+    }
+
+    function stepTrack(delta) {
+      const pool = getActivePlaybackPool();
+      if (!pool.length) return;
+      if (delta < 0 && state.playerShuffle && state.playHistory.length) {
+        const prevId = state.playHistory.pop();
+        if (prevId && TRACK_MAP.has(prevId)) {
+          playTrack(prevId, { fromHistory: true, forceReload: true });
+          return;
+        }
+      }
+      if (delta > 0 && state.playerShuffle) {
+        advanceNextTrack();
+        return;
+      }
+      const idx = pool.findIndex(t => t.id === state.playingId);
+      const nextIdx = idx < 0 ? 0 : (idx + delta + pool.length) % pool.length;
+      playTrack(pool[nextIdx].id, { forceReload: true });
+    }
+
+    function startShufflePlay() {
+      state.playContext = 'explorer';
+      state.playerShuffle = true;
+      syncShuffleButton();
+      const pool = getActivePlaybackPool();
+      const pick = pickNextShuffledTrack(pool);
+      if (!pick) return;
+      playTrack(pick.id, { forceReload: true });
       showToast(pick.n);
+    }
+
+    function togglePlayerShuffle() {
+      state.playerShuffle = !state.playerShuffle;
+      syncShuffleButton();
+      showToast(state.playerShuffle ? 'シャッフル ON' : 'シャッフル OFF');
     }
 
     function togglePick(tid) {
@@ -2600,7 +2784,14 @@
     /* ---------------- Event Delegation ---------------- */
     document.addEventListener('click', (e) => {
       const playEl = e.target.closest('[data-play]');
-      if (playEl) { playTrack(playEl.dataset.play); return; }
+      if (playEl) {
+        let context = 'explorer';
+        if (playEl.closest('#ranking-content')) {
+          context = state.rankingTab === 'random-10' ? 'random10' : 'top10';
+        }
+        playTrack(playEl.dataset.play, { context });
+        return;
+      }
 
       const starEl = e.target.closest('[data-star]');
       if (starEl) { togglePick(starEl.dataset.star); return; }
@@ -2753,15 +2944,17 @@
         applyFilters();
       });
 
-      document.getElementById('shuffle-play-btn').addEventListener('click', shufflePlay);
+      document.getElementById('shuffle-play-btn').addEventListener('click', startShufflePlay);
       document.getElementById('player-prev').addEventListener('click', () => stepTrack(-1));
       document.getElementById('player-next').addEventListener('click', () => stepTrack(1));
-      document.getElementById('player-shuffle').addEventListener('click', shufflePlay);
+      document.getElementById('player-shuffle').addEventListener('click', togglePlayerShuffle);
       document.getElementById('player-star').addEventListener('click', () => {
         if (state.playingId) togglePick(state.playingId);
       });
       document.getElementById('player-close').addEventListener('click', () => {
         document.getElementById('player-dock').classList.remove('open');
+        wantPlayTrackId = null;
+        clearPlayRetries();
         if (spotifyController && spotifyControllerReady) spotifyController.pause();
         const fb = document.getElementById('spotify-embed-fallback');
         if (fb) fb.src = '';
