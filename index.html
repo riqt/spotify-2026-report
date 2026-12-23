@@ -1749,14 +1749,17 @@
     /* ---------------- Spotify Embed iFrame API ---------------- */
     let spotifyIFrameAPI = null;
     let spotifyController = null;
+    let spotifyControllerCreating = false;
     let spotifyControllerReady = false;
+    let currentLoadedTrackId = null;
+    let awaitingReady = false;
     let pendingPlayTrackId = null;
     let wantPlayTrackId = null;
     let hasStartedCurrentTrack = false;
+    let isCurrentlyBuffering = false;
     let maxPosSeen = 0;
     let lastDuration = 0;
     let autoAdvancing = false;
-    let lastAutoPlayCallTs = 0;
     let playRetryTimers = [];
 
     function clearPlayRetries() {
@@ -1766,21 +1769,33 @@
 
     function schedulePlayRetries(tid) {
       clearPlayRetries();
-      for (const delay of [320, 800, 1500]) {
+      for (const delay of [950, 1950]) {
         const timerId = setTimeout(() => {
           if (
             spotifyController &&
             spotifyControllerReady &&
+            !awaitingReady &&
             state.playingId === tid &&
             wantPlayTrackId === tid &&
             !hasStartedCurrentTrack &&
-            state.isPaused
+            !isCurrentlyBuffering
           ) {
             spotifyController.play();
           }
         }, delay);
         playRetryTimers.push(timerId);
       }
+    }
+
+    function triggerPlayAfterReady(tid, fromStart = false) {
+      if (!spotifyController || !spotifyControllerReady || awaitingReady) return;
+      if (state.playingId !== tid || wantPlayTrackId !== tid || hasStartedCurrentTrack) return;
+      if (fromStart && typeof spotifyController.playFromStart === 'function') {
+        spotifyController.playFromStart();
+      } else {
+        spotifyController.play();
+      }
+      schedulePlayRetries(tid);
     }
 
     function syncPlayButtons() {
@@ -1803,33 +1818,51 @@
       return window.innerWidth <= 640 ? 152 : 80;
     }
 
-    function ensureSpotifyController(initialTrackId, autoPlay) {
-      if (!spotifyIFrameAPI || spotifyController) return;
+    function ensureSpotifyController(initialTrackId) {
+      if (!spotifyIFrameAPI || spotifyController || spotifyControllerCreating) return;
       const mount = document.getElementById('spotify-embed-mount');
       if (!mount) return;
+      spotifyControllerCreating = true;
+      currentLoadedTrackId = initialTrackId;
+      awaitingReady = true;
+
       spotifyIFrameAPI.createController(
         mount,
         { uri: `spotify:track:${initialTrackId}`, width: '100%', height: getEmbedHeight() },
         (controller) => {
           spotifyController = controller;
+          spotifyControllerCreating = false;
           const ifr = document.querySelector('#spotify-embed-container iframe');
           if (ifr) ifr.removeAttribute('loading');
 
           controller.addListener('ready', () => {
             spotifyControllerReady = true;
-            const targetId = pendingPlayTrackId || (autoPlay ? initialTrackId : null);
+            awaitingReady = false;
+            isCurrentlyBuffering = false;
+
+            const desiredId = pendingPlayTrackId || state.playingId;
             pendingPlayTrackId = null;
-            if (targetId) {
-              if (targetId !== initialTrackId) {
-                controller.loadUri(`spotify:track:${targetId}`);
-              }
-              controller.play();
-              schedulePlayRetries(targetId);
+
+            if (desiredId && desiredId !== currentLoadedTrackId) {
+              currentLoadedTrackId = desiredId;
+              awaitingReady = true;
+              controller.loadUri(`spotify:track:${desiredId}`);
+              return;
+            }
+
+            if (desiredId && wantPlayTrackId === desiredId && !hasStartedCurrentTrack) {
+              triggerPlayAfterReady(desiredId, false);
             }
           });
 
-          controller.addListener('playback_started', () => {
+          controller.addListener('playback_started', (e) => {
+            if (awaitingReady) return;
+            const playingURI = e && e.data ? e.data.playingURI : '';
+            const expectedUri = state.playingId ? `spotify:track:${state.playingId}` : '';
+            if (playingURI && expectedUri && playingURI !== expectedUri) return;
+
             hasStartedCurrentTrack = true;
+            isCurrentlyBuffering = false;
             wantPlayTrackId = null;
             clearPlayRetries();
             state.isPaused = false;
@@ -1838,16 +1871,17 @@
 
           controller.addListener('playback_update', (e) => {
             if (!e || !e.data) return;
+            if (awaitingReady) return;
             const { isPaused, isBuffering, position, duration, playingURI } = e.data;
             const expectedUri = state.playingId ? `spotify:track:${state.playingId}` : '';
-            const uriMatches = !playingURI || !expectedUri || playingURI === expectedUri;
+            if (playingURI && expectedUri && playingURI !== expectedUri) return;
+
+            isCurrentlyBuffering = Boolean(isBuffering);
 
             if (typeof isPaused === 'boolean') {
               state.isPaused = isPaused;
               syncPlayButtons();
             }
-
-            if (!uriMatches) return;
 
             if (typeof duration === 'number' && duration > 0) {
               lastDuration = duration;
@@ -1862,23 +1896,6 @@
               if (position > maxPosSeen) maxPosSeen = position;
             }
 
-            // If we just loaded a new track and Spotify finished buffering it in paused state at 0, kick play()
-            if (
-              wantPlayTrackId &&
-              wantPlayTrackId === state.playingId &&
-              !hasStartedCurrentTrack &&
-              isPaused &&
-              !isBuffering &&
-              (position === 0 || position == null) &&
-              lastDuration > 0
-            ) {
-              const now = Date.now();
-              if (now - lastAutoPlayCallTs > 350) {
-                lastAutoPlayCallTs = now;
-                controller.play();
-              }
-            }
-
             // Detect track completion (handles both 30s preview and full-length playback)
             const dur = lastDuration || duration || 0;
             const endedAtTail = hasStartedCurrentTrack && dur >= 5000 && typeof position === 'number' && position >= dur - 650 && isPaused;
@@ -1891,6 +1908,11 @@
               }, 120);
             }
           });
+
+          controller.addListener('error', () => {
+            awaitingReady = false;
+            isCurrentlyBuffering = false;
+          });
         }
       );
     }
@@ -1898,7 +1920,12 @@
     window.onSpotifyIframeApiReady = (IFrameAPI) => {
       spotifyIFrameAPI = IFrameAPI;
       if (pendingPlayTrackId) {
-        ensureSpotifyController(pendingPlayTrackId, true);
+        const fb = document.getElementById('spotify-embed-fallback');
+        if (fb) {
+          const container = document.getElementById('spotify-embed-container');
+          container.innerHTML = '<div id="spotify-embed-mount"></div>';
+        }
+        ensureSpotifyController(pendingPlayTrackId);
       }
     };
 
@@ -2648,6 +2675,7 @@
       const dock = document.getElementById('player-dock');
       if (state.playingId === tid && !opts.forceReload && spotifyController && spotifyControllerReady) {
         dock.classList.add('open');
+        if (awaitingReady) return;
         // User explicitly toggled play/pause on the current track
         wantPlayTrackId = null;
         clearPlayRetries();
@@ -2667,10 +2695,10 @@
       state.isPaused = false;
       wantPlayTrackId = tid;
       hasStartedCurrentTrack = false;
+      isCurrentlyBuffering = false;
       maxPosSeen = 0;
       lastDuration = 0;
       autoAdvancing = false;
-      lastAutoPlayCallTs = 0;
 
       dock.classList.add('open');
       updatePlayerMeta(t);
@@ -2681,13 +2709,22 @@
       starBtn.innerHTML = ICON_STAR(starred);
       document.getElementById('player-utanet').href = utaNetUrl(t);
 
-      if (spotifyController && spotifyControllerReady) {
-        spotifyController.loadUri(`spotify:track:${tid}`);
-        spotifyController.play();
-        schedulePlayRetries(tid);
+      if (spotifyController) {
+        if (tid === currentLoadedTrackId) {
+          if (spotifyControllerReady && !awaitingReady) {
+            triggerPlayAfterReady(tid, true);
+          } else {
+            pendingPlayTrackId = tid;
+          }
+        } else {
+          pendingPlayTrackId = null;
+          currentLoadedTrackId = tid;
+          awaitingReady = true;
+          spotifyController.loadUri(`spotify:track:${tid}`);
+        }
       } else if (spotifyIFrameAPI) {
         pendingPlayTrackId = tid;
-        if (!spotifyController) ensureSpotifyController(tid, true);
+        ensureSpotifyController(tid);
       } else {
         pendingPlayTrackId = tid;
         const container = document.getElementById('spotify-embed-container');
@@ -3012,8 +3049,9 @@
       document.getElementById('player-close').addEventListener('click', () => {
         document.getElementById('player-dock').classList.remove('open');
         wantPlayTrackId = null;
+        pendingPlayTrackId = null;
         clearPlayRetries();
-        if (spotifyController && spotifyControllerReady) spotifyController.pause();
+        if (spotifyController && spotifyControllerReady && !awaitingReady) spotifyController.pause();
         const fb = document.getElementById('spotify-embed-fallback');
         if (fb) fb.src = '';
         state.playingId = null;
