@@ -393,8 +393,22 @@
     /* Rankings */
     .lb-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: repeat(var(--lb-rows, 10), auto);
+      grid-auto-flow: column;
       gap: 9px;
+    }
+    @media (max-width: 980px) {
+      .lb-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 640px) {
+      .lb-grid {
+        grid-template-columns: 1fr;
+        grid-template-rows: none;
+        grid-auto-flow: row;
+      }
     }
     .lb-item {
       display: flex;
@@ -456,10 +470,16 @@
     .top-track-list {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(var(--tt-rows, 5), auto);
+      grid-auto-flow: column;
       gap: 9px;
     }
     @media (max-width: 880px) {
-      .top-track-list { grid-template-columns: 1fr; }
+      .top-track-list {
+        grid-template-columns: 1fr;
+        grid-template-rows: none;
+        grid-auto-flow: row;
+      }
     }
     .top-track-card {
       display: flex;
@@ -1644,7 +1664,14 @@
 
     const DEFAULT_LIMIT = 20;
     const MOBILE_MEDIA = window.matchMedia('(max-width: 640px)');
+    const TABLET_MEDIA = window.matchMedia('(max-width: 980px)');
     const MOBILE_RANKING_LIMIT = 5;
+
+    function getLbRows(count) {
+      if (MOBILE_MEDIA.matches) return Math.max(1, count);
+      const cols = TABLET_MEDIA.matches ? 2 : 3;
+      return Math.max(1, Math.ceil(count / cols));
+    }
 
     const state = {
       genre: '',
@@ -2176,8 +2203,9 @@
           .sort((a, b) => getTrackRank(a) - getTrackRank(b))
           .slice(0, 10);
         const visible = sliceForMobileRanking(top10);
+        const ttRows = Math.max(1, Math.ceil(visible.length / 2));
 
-        box.innerHTML = `<div class="top-track-list">${visible.map((t, i) => {
+        box.innerHTML = `<div class="top-track-list" style="--tt-rows:${ttRows};">${visible.map((t, i) => {
           const isCurrent = state.playingId === t.id;
           const playing = isCurrent ? 'playing' : '';
           const starred = PICKS.has(t.id);
@@ -2236,8 +2264,9 @@
             : (b.count - a.count || a.playRank - b.playRank))
           .slice(0, 30);
         const visible = sliceForMobileRanking(shown);
+        const lbRows = getLbRows(visible.length);
 
-        box.innerHTML = `<div class="lb-grid">${visible.map((a, i) => `
+        box.innerHTML = `<div class="lb-grid" style="--lb-rows:${lbRows};">${visible.map((a, i) => `
           <div class="lb-item" data-jump-artist="${esc(a.name)}">
             <div class="lb-rank ${i < 3 ? 'top3' : ''}">${i + 1}</div>
             <div class="lb-main">
@@ -2306,8 +2335,9 @@
             : (b.count - a.count || a.playRank - b.playRank))
           .slice(0, 30);
         const visible = sliceForMobileRanking(shown);
+        const lbRows = getLbRows(visible.length);
 
-        box.innerHTML = `<div class="lb-grid">${visible.map((w, i) => `
+        box.innerHTML = `<div class="lb-grid" style="--lb-rows:${lbRows};">${visible.map((w, i) => `
           <div class="lb-item" data-jump-writer="${esc(w.name)}">
             <div class="lb-rank ${i < 3 ? 'top3' : ''}">${i + 1}</div>
             <div class="lb-main">
@@ -2336,7 +2366,8 @@
         });
 
         const visible = sliceForMobileRanking(state.random10);
-        box.innerHTML = `<div class="top-track-list">${visible.map((t) => {
+        const ttRows = Math.max(1, Math.ceil(visible.length / 2));
+        box.innerHTML = `<div class="top-track-list" style="--tt-rows:${ttRows};">${visible.map((t) => {
           const isCurrent = state.playingId === t.id;
           const playing = isCurrent ? 'playing' : '';
           const starred = PICKS.has(t.id);
@@ -2897,6 +2928,9 @@
       });
 
       MOBILE_MEDIA.addEventListener('change', () => {
+        renderRankings();
+      });
+      TABLET_MEDIA.addEventListener('change', () => {
         renderRankings();
       });
 
