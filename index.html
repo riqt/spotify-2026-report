@@ -3058,16 +3058,18 @@
       syncShuffleButton();
 
       const mDoc = win.document;
-      mDoc.getElementById('mini-prev').addEventListener('click', () => stepTrack(-1));
-      mDoc.getElementById('mini-next').addEventListener('click', () => stepTrack(1));
-      mDoc.getElementById('mini-shuffle').addEventListener('click', togglePlayerShuffle);
-      mDoc.getElementById('mini-star').addEventListener('click', () => {
+      mDoc.getElementById('mini-prev').addEventListener('click', (e) => { e.currentTarget.blur(); stepTrack(-1); });
+      mDoc.getElementById('mini-next').addEventListener('click', (e) => { e.currentTarget.blur(); stepTrack(1); });
+      mDoc.getElementById('mini-shuffle').addEventListener('click', (e) => { e.currentTarget.blur(); togglePlayerShuffle(); });
+      mDoc.getElementById('mini-star').addEventListener('click', (e) => {
+        e.currentTarget.blur();
         if (state.playingId) togglePick(state.playingId);
       });
       mDoc.getElementById('mini-return').addEventListener('click', () => {
         try { window.focus(); } catch (_) {}
         try { win.close(); } catch (_) {}
       });
+      win.addEventListener('keydown', handleSpaceKeydown, true);
 
       let cleanedUp = false;
       const onMiniClosed = () => {
@@ -3305,6 +3307,32 @@
       if (!pick) return;
       playTrack(pick.id, { forceReload: true });
       showToast(pick.n);
+    }
+
+    function toggleActivePlayback() {
+      if (!state.playingId) return false;
+      const backend = getActiveBackend();
+      if (backend.controller && backend.ready && !backend.awaitingReady) {
+        backend.wantPlayTrackId = null;
+        clearBackendRetries(backend);
+        backend.controller.togglePlay();
+        return true;
+      }
+      return false;
+    }
+
+    function handleSpaceKeydown(e) {
+      if (e.code !== 'Space' && e.key !== ' ') return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const el = e.target;
+      const tag = el && el.tagName ? el.tagName.toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el && el.isContentEditable)) return;
+      if (!state.playingId) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      toggleActivePlayback();
     }
 
     function togglePlayerShuffle() {
@@ -3555,15 +3583,18 @@
         applyFilters();
       });
 
-      document.getElementById('shuffle-play-btn').addEventListener('click', startShufflePlay);
-      document.getElementById('player-prev').addEventListener('click', () => stepTrack(-1));
-      document.getElementById('player-next').addEventListener('click', () => stepTrack(1));
-      document.getElementById('player-shuffle').addEventListener('click', togglePlayerShuffle);
-      document.getElementById('player-star').addEventListener('click', () => {
+      document.getElementById('shuffle-play-btn').addEventListener('click', (e) => { e.currentTarget.blur(); startShufflePlay(); });
+      document.getElementById('player-prev').addEventListener('click', (e) => { e.currentTarget.blur(); stepTrack(-1); });
+      document.getElementById('player-next').addEventListener('click', (e) => { e.currentTarget.blur(); stepTrack(1); });
+      document.getElementById('player-shuffle').addEventListener('click', (e) => { e.currentTarget.blur(); togglePlayerShuffle(); });
+      document.getElementById('player-star').addEventListener('click', (e) => {
+        e.currentTarget.blur();
         if (state.playingId) togglePick(state.playingId);
       });
-      document.getElementById('player-pip').addEventListener('click', openMiniWindow);
+      document.getElementById('player-pip').addEventListener('click', (e) => { e.currentTarget.blur(); openMiniWindow(); });
       document.getElementById('player-close').addEventListener('click', closePlayerCompletely);
+
+      window.addEventListener('keydown', handleSpaceKeydown, true);
 
       window.addEventListener('beforeunload', () => {
         if (isMiniWinOpen()) {
