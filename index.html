@@ -896,9 +896,13 @@
       border-top: 1px solid var(--border-strong);
       box-shadow: var(--dock-shadow);
       transform: translateY(105%);
+      pointer-events: none;
       transition: transform 0.24s ease;
     }
-    .player-dock.open { transform: translateY(0); }
+    .player-dock.open {
+      transform: translateY(0);
+      pointer-events: auto;
+    }
     .player-inner {
       max-width: 1280px;
       margin: 0 auto;
@@ -950,6 +954,103 @@
     @media (max-width: 920px) {
       .player-inner { grid-template-columns: 1fr; gap: 8px; }
       .player-meta { display: none; }
+    }
+
+    /* Floating Mini Player (PC) */
+    .mini-player {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 65;
+      width: 348px;
+      max-width: calc(100vw - 32px);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--dock-bg);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      box-shadow: var(--dock-shadow);
+      opacity: 0;
+      transform: translateY(18px) scale(0.96);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.22s ease, border-color 0.2s ease;
+    }
+    .mini-player.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .mini-player.is-playing {
+      border-color: var(--accent);
+    }
+    .mini-player-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+      border-radius: 8px;
+      padding: 2px 4px 2px 2px;
+      transition: background 0.14s;
+    }
+    .mini-player-info:hover {
+      background: var(--surface-subtle);
+    }
+    .mini-player-cover {
+      width: 40px;
+      height: 40px;
+      border-radius: 7px;
+      object-fit: cover;
+      background: var(--bg-card);
+      flex-shrink: 0;
+    }
+    .mini-player-text {
+      min-width: 0;
+      flex: 1;
+    }
+    .mini-player-title {
+      font-weight: 700;
+      font-size: 0.82rem;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.3;
+    }
+    .mini-player-artist {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.3;
+    }
+    .mini-player-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .mini-player-actions .play-btn {
+      width: 30px;
+      height: 30px;
+    }
+    .mini-player-actions .btn.icon-only {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+    .mini-player.is-playing .mini-player-actions .play-btn {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .mini-player.is-playing .mini-player-actions .play-btn:hover {
+      background: var(--accent-hover);
+      color: var(--accent-ink);
     }
 
     /* Modal */
@@ -1356,6 +1457,9 @@
         width: auto;
         height: 34px;
       }
+      .mini-player {
+        display: none;
+      }
 
       /* Modal on Mobile */
       .modal-backdrop {
@@ -1584,10 +1688,33 @@
         <a class="btn icon-only" id="player-utanet" href="#" target="_blank" rel="noopener noreferrer" aria-label="Uta-Netで歌詞を見る" title="Uta-Net">
           <svg class="ic sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         </a>
-        <button class="btn icon-only" id="player-close" type="button" aria-label="閉じる" title="閉じる">
+        <button class="btn icon-only" id="player-close" type="button" aria-label="閉じる（ミニプレイヤー化）" title="閉じる（ミニプレイヤー化）">
           <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Floating Mini Player (PC) -->
+  <div class="mini-player" id="mini-player" aria-label="ミニプレイヤー">
+    <div class="mini-player-info" id="mini-player-info" role="button" tabindex="0" title="プレイヤーを展開">
+      <img class="mini-player-cover" id="mini-cover" src="" alt="" />
+      <div class="mini-player-text">
+        <div class="mini-player-title" id="mini-title"></div>
+        <div class="mini-player-artist" id="mini-artist"></div>
+      </div>
+    </div>
+    <div class="mini-player-actions">
+      <button class="play-btn" id="mini-play" type="button" aria-label="再生/一時停止" title="再生/一時停止"></button>
+      <button class="btn icon-only" id="mini-next" type="button" aria-label="次の曲" title="次の曲">
+        <svg class="ic sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+      </button>
+      <button class="btn icon-only" id="mini-expand" type="button" aria-label="プレイヤーを展開" title="プレイヤーを展開">
+        <svg class="ic sm" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
+      </button>
+      <button class="btn icon-only" id="mini-close" type="button" aria-label="再生を停止して閉じる" title="再生を停止して閉じる">
+        <svg class="ic sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
   </div>
 
@@ -1690,6 +1817,7 @@
       random10: [],
       playingId: null,
       isPaused: true,
+      playerMinimized: false,
       playerShuffle: false,
       playContext: 'explorer',
       playHistory: [],
@@ -1798,6 +1926,25 @@
       schedulePlayRetries(tid);
     }
 
+    function syncMiniPlayer() {
+      const dock = document.getElementById('player-dock');
+      const mini = document.getElementById('mini-player');
+      const hasTrack = Boolean(state.playingId);
+      const showMini = hasTrack && state.playerMinimized && !MOBILE_MEDIA.matches;
+      const showDock = hasTrack && (!state.playerMinimized || MOBILE_MEDIA.matches);
+
+      if (dock) dock.classList.toggle('open', showDock);
+      if (mini) {
+        mini.classList.toggle('open', showMini);
+        mini.classList.toggle('is-playing', hasTrack && !state.isPaused);
+      }
+
+      const miniPlay = document.getElementById('mini-play');
+      if (miniPlay) {
+        miniPlay.innerHTML = (hasTrack && !state.isPaused) ? ICON_PAUSE : ICON_PLAY;
+      }
+    }
+
     function syncPlayButtons() {
       document.querySelectorAll('[data-tid]').forEach(el => {
         const isCurrent = el.dataset.tid === state.playingId;
@@ -1805,6 +1952,7 @@
         const btn = el.querySelector('[data-play]');
         if (btn) btn.innerHTML = (isCurrent && !state.isPaused) ? ICON_PAUSE : ICON_PLAY;
       });
+      syncMiniPlayer();
     }
 
     function syncShuffleButton() {
@@ -2648,6 +2796,37 @@
         </div>
         <div class="player-meta-credits" title="${esc(creditsStr)}">${esc(creditsStr)}</div>
       `;
+
+      const miniCover = document.getElementById('mini-cover');
+      const miniTitle = document.getElementById('mini-title');
+      const miniArtist = document.getElementById('mini-artist');
+      if (miniCover) miniCover.src = t.img || '';
+      if (miniTitle) miniTitle.textContent = t.n || '';
+      if (miniArtist) miniArtist.textContent = (t.a || []).join(', ');
+    }
+
+    function minimizePlayer() {
+      if (!state.playingId) return;
+      state.playerMinimized = true;
+      syncMiniPlayer();
+    }
+
+    function expandPlayer() {
+      state.playerMinimized = false;
+      syncMiniPlayer();
+    }
+
+    function closePlayerCompletely() {
+      state.playerMinimized = false;
+      wantPlayTrackId = null;
+      pendingPlayTrackId = null;
+      clearPlayRetries();
+      if (spotifyController && spotifyControllerReady && !awaitingReady) spotifyController.pause();
+      const fb = document.getElementById('spotify-embed-fallback');
+      if (fb) fb.src = '';
+      state.playingId = null;
+      state.isPaused = true;
+      syncPlayButtons();
     }
 
     function getActivePlaybackPool() {
@@ -2672,9 +2851,8 @@
         state.playContext = opts.context;
       }
 
-      const dock = document.getElementById('player-dock');
       if (state.playingId === tid && !opts.forceReload && spotifyController && spotifyControllerReady) {
-        dock.classList.add('open');
+        syncMiniPlayer();
         if (awaitingReady) return;
         // User explicitly toggled play/pause on the current track
         wantPlayTrackId = null;
@@ -2700,8 +2878,8 @@
       lastDuration = 0;
       autoAdvancing = false;
 
-      dock.classList.add('open');
       updatePlayerMeta(t);
+      syncMiniPlayer();
 
       const starBtn = document.getElementById('player-star');
       const starred = PICKS.has(tid);
@@ -2966,6 +3144,7 @@
 
       MOBILE_MEDIA.addEventListener('change', () => {
         renderRankings();
+        syncMiniPlayer();
       });
       TABLET_MEDIA.addEventListener('change', () => {
         renderRankings();
@@ -3047,16 +3226,33 @@
         if (state.playingId) togglePick(state.playingId);
       });
       document.getElementById('player-close').addEventListener('click', () => {
-        document.getElementById('player-dock').classList.remove('open');
-        wantPlayTrackId = null;
-        pendingPlayTrackId = null;
-        clearPlayRetries();
-        if (spotifyController && spotifyControllerReady && !awaitingReady) spotifyController.pause();
-        const fb = document.getElementById('spotify-embed-fallback');
-        if (fb) fb.src = '';
-        state.playingId = null;
-        state.isPaused = true;
-        syncPlayButtons();
+        if (!MOBILE_MEDIA.matches && state.playingId) {
+          minimizePlayer();
+        } else {
+          closePlayerCompletely();
+        }
+      });
+
+      const miniInfo = document.getElementById('mini-player-info');
+      miniInfo.addEventListener('click', expandPlayer);
+      miniInfo.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          expandPlayer();
+        }
+      });
+      document.getElementById('mini-expand').addEventListener('click', expandPlayer);
+      document.getElementById('mini-close').addEventListener('click', closePlayerCompletely);
+      document.getElementById('mini-next').addEventListener('click', () => stepTrack(1));
+      document.getElementById('mini-play').addEventListener('click', () => {
+        if (!state.playingId) return;
+        if (spotifyController && spotifyControllerReady && !awaitingReady) {
+          wantPlayTrackId = null;
+          clearPlayRetries();
+          spotifyController.togglePlay();
+        } else if (!awaitingReady) {
+          playTrack(state.playingId, { forceReload: true });
+        }
       });
 
       document.getElementById('open-picks-btn').addEventListener('click', openPicksModal);
